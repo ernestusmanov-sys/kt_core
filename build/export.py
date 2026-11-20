@@ -57,7 +57,7 @@ pairs = [r for r in pairs if r["ru"].strip().lower() not in test_kt]
 with open(os.path.join(OUT, "parallel", "pairs_train.tsv"), "w", encoding="utf-8", newline="\n") as f:
     f.write("kt\tru\tsource\tgroup\tstatus\tcore_version\n")
     for r in pairs:
-        st = "проверено (источник)" if LEVEL1.match(r["source"]) else "черновик"
+        st = "источник ур.1, извлечено автоматически" if LEVEL1.match(r["source"]) else "черновик"
         f.write(f"{r['kt']}\t{r['ru']}\t{r['source']}\t{r['group']}\t{st}\t{VERSION}\n")
 with open(os.path.join(OUT, "parallel", "pairs_train.tmx"), "w", encoding="utf-8", newline="\n") as f:
     f.write('<?xml version="1.0" encoding="UTF-8"?>\n<tmx version="1.4"><header creationtool="kt_core" '
@@ -71,7 +71,7 @@ with open(os.path.join(OUT, "parallel", "pairs_train.tmx"), "w", encoding="utf-8
 n_tr = 0
 with open(os.path.join(OUT, "instructions", "translation.jsonl"), "w", encoding="utf-8", newline="\n") as f:
     for r in pairs:
-        st = "проверено (источник)" if LEVEL1.match(r["source"]) else "черновик"
+        st = "источник ур.1, извлечено автоматически" if LEVEL1.match(r["source"]) else "черновик"
         ref = f"pairs_v2:{r['group']}"
         f.write(msg(f"Переведи на русский: {r['kt']}", r["ru"], task="translate_kt_ru", source=r["source"],
                     ref=ref, status=st) + "\n")
