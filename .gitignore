@@ -1,2 +1,3 @@
 exports/*
 !exports/STATS.md
+db/*.sqlite
