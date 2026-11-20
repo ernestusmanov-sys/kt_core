@@ -58,6 +58,9 @@ manual_norms = {first(r["kt_norm"]).lower() for r in rows}
 
 # --- автоматическая фонетика: потеря къ/гъ/нъ
 lex = json.load(open(os.path.join(MORPH, "data", "lexicon.json"), encoding="utf-8"))
+LEXG = {}
+for e in lex:
+    LEXG.setdefault(e["lemma"], []).append(((e.get("gloss") or ""), e["src"]))
 lemmas = {e["lemma"] for e in lex}
 BASE = {"qt", "imla", "orthoepic"}
 cands = []
@@ -81,8 +84,9 @@ for f_norm, l, tr, gloss in cands:
     what = ", ".join(sorted({m for m in ("къ" if "къ" in l else "", "гъ" if "гъ" in l else "",
                                          "нъ" if "нъ" in l else "") if m}))
     rows.append({"type": "фонетика (авто)", "tr": "—", "tr_cyr": tr, "kt_norm": l, "wrong_example": "",
-                 "right_example": "", "comment": f"«{l}»{' — ' + gloss if gloss else ''}: потеря {what} "
-                 "(турецкое написание без къ/гъ/нъ) — симптом «турецкости» по ТЗ.", "source": "auto"})
+                 "right_example": "", "comment": f"«{l}»{' — ' + gloss if gloss else ''}: потеря {what} — написание без ъ, "
+                 "как в турецкой орфографии, где этих букв нет (симптом «турецкости» по ТЗ, раздел 2); "
+                 "само слово не обязательно турецкое.", "source": "auto"})
 
 # --- один проход по корпусу: точные фразы и примеры
 phr_count, example = {}, {}
@@ -129,7 +133,10 @@ for i, r in enumerate(rows, 1):
     right_flags = check_kt(r["right_example"]) if r["right_example"] and not auto_ex else []
     f_norm, f_tr = cfreq(r["kt_norm"]), cfreq(r["tr_cyr"])
     doubts = list(norm_flags) + list(right_flags)
-    if f_tr >= 10 and f_tr > 0.1 * max(1, f_norm):
+    tr_gloss = " ".join(g for g, _ in LEXG.get(trc.lower(), []))
+    if re.search(r"т[ую]ркизм", tr_gloss):
+        r["comment"] += " Словарь Qırım Tilim сам помечает «" + trc + "» как тюркизм."
+    elif f_tr >= 10 and f_tr > 0.1 * max(1, f_norm) and "ложный" not in r["type"]:
         doubts.append(f"турецкий вариант в корпусе {f_tr} раз при норме {f_norm}")
     status = "проверено (источник)" if level == 1 else ("черновик" if not doubts else "требует проверки")
     out.append({"id": f"c{i:04d}", **r, "source_level": level, "freq_kt_norm": f_norm, "freq_tr_cyr": f_tr,
