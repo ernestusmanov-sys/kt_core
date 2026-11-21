@@ -26,6 +26,7 @@ sys.path.insert(0, MORPH)
 sys.stdout.reconfigure(encoding="utf-8")
 from ct_morph.analyzer import analyze  # noqa: E402
 from ct_morph.corpus_choice import CACHE  # noqa: E402
+from phrase_fields import split_fields  # noqa: E402  (build/phrase_fields.py)
 
 import pickle  # noqa: E402
 
@@ -119,25 +120,39 @@ for table, kind, src in (("phraseology", "фразеологизм", "Сейра
                          ("collocations", "словосочетание", "Сейран Усеинов, речевые единицы, 2017 (через Лугъат)")):
     for rid, ct, ru, defin, ex, cat, ver, lang in db.execute(
             f"select id, crimean_tatar, russian, definition, example, category, is_verified, entry_lang from {table}"):
-        kt, rus = (ru, ct) if lang == "ru" else (ct, ru)     # у РУ→КТ поля в Лугъате перевёрнуты
-        rows.append({"id": f"{table[:4]}:{rid}", "type": kind, "kt": kt.strip(), "ru": rus.strip(),
+        f = split_fields(ct, ru, lang)      # поля в Лугъате перепутаны непоследовательно — язык по каждому куску
+        status = "проверено (источник)" if ver else "черновик"
+        if f["note"]:
+            status = "требует проверки"
+        rows.append({"id": f"{table[:4]}:{rid}", "type": kind, "kt": f["kt"], "ru": f["ru"], "uk": f["uk"],
                      "direction": "ru→kt" if lang == "ru" else "kt→ru", "definition": defin or "",
-                     "example": ex or "", "source": src, "source_level": 1,
-                     "status": "проверено (источник)" if ver else "черновик"})
+                     "example": ex or "", "source": src, "source_level": 1, "note": f["note"], "fix": f["fix"],
+                     "status": status})
+
+LEX = {}
+for e in json.load(open(os.path.join(MORPH, "data", "lexicon.json"), encoding="utf-8")):
+    LEX.setdefault(e["lemma"], e)
 
 n = 0
 for r in rows:
     key = first_variant(r["kt"])
     lem = lemmas(key)
     cnt, ex = attest(lem, key) if len(lem) >= 1 else (0, "")
-    r.update(key=key, lemmas=" ".join(lem), corpus_hits=cnt, corpus_example=ex)
+    # связь с лексиконом (модуль 2): леммы выражения, у которых есть статья, и те, у которых нет —
+    # последние либо ошибка разбора/написания в статье, либо пробел в лексиконе
+    # слова, которые анализатор не узнал, в lemmas не попадают (лемма пустая) — в lex_missing их словоформа
+    unknown = [w for w in re.findall(r"[а-яёъьА-ЯЁ]+(?:-[а-яёъь]+)?", key.lower())
+               if w not in FUNC and not lemma_cache.get(w)]
+    r.update(key=key, lemmas=" ".join(lem), corpus_hits=cnt, corpus_example=ex,
+             lex_found=" ".join(l for l in lem if l in LEX),
+             lex_missing=" ".join([l for l in lem if l not in LEX] + [f"?{w}" for w in unknown]))
     n += 1
     if n % 2000 == 0:
         print("…", n, flush=True)
 
 os.makedirs(os.path.join(ROOT, "phraseology"), exist_ok=True)
-cols = ["id", "type", "direction", "kt", "ru", "definition", "example", "key", "lemmas", "corpus_hits",
-        "corpus_example", "source", "source_level", "status"]
+cols = ["id", "type", "direction", "kt", "ru", "uk", "definition", "example", "key", "lemmas", "lex_found",
+        "lex_missing", "corpus_hits", "corpus_example", "source", "source_level", "note", "fix", "status"]
 with open(os.path.join(ROOT, "phraseology", "phraseology.tsv"), "w", encoding="utf-8", newline="\n") as f:
     f.write("\t".join(cols) + "\n")
     for r in rows:
@@ -157,4 +172,18 @@ with open(os.path.join(ROOT, "phraseology", "STATS.md"), "w", encoding="utf-8", 
     f.write("| Тип | Есть в корпусе (предложение от 5 слов, слова выражения по порядку рядом) | Нет |\n|---|---:|---:|\n")
     for t in ("фразеологизм", "словосочетание"):
         f.write(f"| {t} | {att[(t, True)]} | {att[(t, False)]} |\n")
+    notes = collections.Counter(x for r in rows for x in r["note"].split("; ") if x)
+    lexall = sum(1 for r in rows if r["lemmas"] and not r["lex_missing"])
+    f.write("\n## Качество записей\n\nПоля КТ/РУ/УК разложены по языку каждого куска (`build/phrase_fields.py`): в базе Лугъата "
+            "они перепутаны непоследовательно, в трёхъязычной части словаря есть украинский перевод (столбец `uk`).\n\n"
+            f"- с украинским переводом: {sum(1 for r in rows if r['uk'])}\n")
+    for k, v in notes.most_common():
+        f.write(f"- требует проверки — {k}: {v}\n")
+    f.write(f"- поправлено механически (дописана пропущенная «(» в начале, как в исходнике): "
+            f"{sum(1 for r in rows if r['fix'])}\n")
+    f.write(f"\nСвязь с лексиконом: у {lexall} записей все леммы выражения есть в лексиконе; у "
+            f"{sum(1 for r in rows if r['lex_missing'])} — хотя бы одной нет (`lex_missing`; «?слово» — словоформа, "
+            f"которую анализатор не разобрал: опечатка/вариант написания в статье или пробел в лексиконе).\n")
+    miss = collections.Counter(w for r in rows for w in r["lex_missing"].split() if w.startswith("?"))
+    f.write("\nЧастые нераспознанные словоформы: " + ", ".join(f"{w[1:]} ({c})" for w, c in miss.most_common(40)) + "\n")
 print(dict(by), "уникальных", uniq, dict(att))

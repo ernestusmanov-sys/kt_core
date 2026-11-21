@@ -4,7 +4,7 @@
   db/kt_core.sqlite — таблицы:
     meta(key, value)                         — версия ядра, дата сборки, источники
     lexicon(id, lemma, cat, gloss, latin, freq, sources, status)        — модуль 2 (+ латиница, модуль 1)
-    phraseology(id, type, direction, kt, ru, …, status)                  — модуль 3
+    phraseology(id, type, direction, kt, ru, uk, …, note, status)                — модуль 3
     affixes(id, gloss, ru, variants, after, leads_to, examples, status)  — модуль 4/5
     contrast(id, type, tr, tr_cyr, kt_norm, …, status)                   — модуль 6
     corpus_sources(файл, группа, название, …, лицензия)                  — модуль 7
@@ -40,9 +40,10 @@ c.executescript("""
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE lexicon(id INTEGER PRIMARY KEY, lemma TEXT, cat TEXT, gloss TEXT, latin TEXT, latin_from TEXT,
                      freq INTEGER, sources TEXT, status TEXT);
-CREATE TABLE phraseology(id TEXT PRIMARY KEY, type TEXT, direction TEXT, kt TEXT, ru TEXT, definition TEXT,
-                         example TEXT, lemmas TEXT, corpus_hits INTEGER, corpus_example TEXT, source TEXT,
-                         source_level INTEGER, status TEXT);
+CREATE TABLE phraseology(id TEXT PRIMARY KEY, type TEXT, direction TEXT, kt TEXT, ru TEXT, uk TEXT,
+                         definition TEXT, example TEXT, lemmas TEXT, lex_found TEXT, lex_missing TEXT,
+                         corpus_hits INTEGER, corpus_example TEXT, source TEXT, source_level INTEGER, note TEXT,
+                         status TEXT);
 CREATE TABLE affixes(id TEXT PRIMARY KEY, gloss TEXT, ru TEXT, templates TEXT, variants TEXT, after TEXT,
                      leads_to TEXT, corpus_uses INTEGER, examples TEXT, source TEXT, status TEXT);
 CREATE TABLE contrast(id TEXT PRIMARY KEY, type TEXT, tr TEXT, tr_cyr TEXT, kt_norm TEXT, wrong_example TEXT,
@@ -86,9 +87,10 @@ c.executemany("INSERT INTO lexicon(lemma,cat,gloss,latin,latin_from,freq,sources
 # фразеология, аффиксы, контраст
 for line in open(os.path.join(ROOT, "phraseology", "phraseology.jsonl"), encoding="utf-8"):
     r = json.loads(line)
-    c.execute("INSERT INTO phraseology VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-              (r["id"], r["type"], r["direction"], r["kt"], r["ru"], r["definition"], r["example"], r["lemmas"],
-               r["corpus_hits"], r["corpus_example"], r["source"], r["source_level"], r["status"]))
+    c.execute("INSERT INTO phraseology VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              (r["id"], r["type"], r["direction"], r["kt"], r["ru"], r["uk"], r["definition"], r["example"],
+               r["lemmas"], r["lex_found"], r["lex_missing"], r["corpus_hits"], r["corpus_example"], r["source"],
+               r["source_level"], r["note"], r["status"]))
 for line in open(os.path.join(ROOT, "grammar", "affixes.jsonl"), encoding="utf-8"):
     r = json.loads(line)
     c.execute("INSERT INTO affixes VALUES (?,?,?,?,?,?,?,?,?,?,?)",

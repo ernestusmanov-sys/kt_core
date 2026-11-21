@@ -1,3 +1,4 @@
 exports/*
 !exports/STATS.md
 db/*.sqlite
+build/.langdet_cache.json

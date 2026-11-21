@@ -84,7 +84,7 @@ n_ph = 0
 with open(os.path.join(OUT, "instructions", "phraseology.jsonl"), "w", encoding="utf-8", newline="\n") as f:
     for line in open(os.path.join(ROOT, "phraseology", "phraseology.jsonl"), encoding="utf-8"):
         r = json.loads(line)
-        if not r["kt"] or not r["ru"]:
+        if not r["kt"] or not r["ru"] or r["status"] == "требует проверки":   # неполные/обрезанные — не учить
             continue
         what = "фразеологизм" if r["type"] == "фразеологизм" else "устойчивое сочетание"
         ans = r["ru"] + (f"\nПример: {r['corpus_example']}" if r["corpus_example"] else "")
