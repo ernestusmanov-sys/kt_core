@@ -96,15 +96,33 @@ def stems(key):
     return [w[:max(4, len(w) - 2)] if len(w) > 4 else w for w in ws]
 
 
-def near_in_order(sent, st):
-    """Основы идут по порядку, между соседними не больше 2 слов (сувукъ къоллу, агъзы сютке пишкен)."""
+root_cache = {}
+
+
+def roots(key):
+    """Корни слов выражения по анализатору (кетирмек → кетир, козюни → коз): для нестрогого поиска, где словоформа
+    в корпусе другая (кетирди, козьлеринъни). Корень короче 3 букв — первые 3 буквы слова."""
+    out = []
+    for w in re.findall(r"[а-яёъь]+", key.lower()):
+        if w in FUNC:
+            continue
+        if w not in root_cache:
+            a = analyze(w)[0]
+            t = (a.segments[0].text if a.lemma else w).rstrip("ь")
+            root_cache[w] = t if len(t) >= 3 else w[:3]
+        out.append(root_cache[w])
+    return out
+
+
+def near_in_order(sent, st, gap=2):
+    """Основы идут по порядку, между соседними не больше gap слов (сувукъ къоллу, агъзы сютке пишкен)."""
     toks = re.findall(r"[а-яёъь]+", sent.lower())
     for start in range(len(toks)):
         if not toks[start].startswith(st[0]):
             continue
         pos, ok = start, True
         for s_ in st[1:]:
-            nxt = next((j for j in range(pos + 1, min(pos + 4, len(toks))) if toks[j].startswith(s_)), None)
+            nxt = next((j for j in range(pos + 1, min(pos + 2 + gap, len(toks))) if toks[j].startswith(s_)), None)
             if nxt is None:
                 ok = False
                 break
@@ -114,9 +132,11 @@ def near_in_order(sent, st):
     return False
 
 
-def attest(lems, key):
+def attest(lems, key, loose=False):
     """Сколько предложений корпуса (от 5 слов — не словарные строки) содержат выражение: все леммы + основы по
-    порядку рядом; пример — самое короткое такое предложение. Проверяется не больше 3000 кандидатов."""
+    порядку рядом; пример — самое короткое такое предложение. Проверяется не больше 3000 кандидатов.
+    loose=True — по корням анализатора, слова вплотную (у трёх и больше — одно слово между): ~3/4 найденного —
+    настоящие употребления (выборка 60, 22.11), поэтому в отдельное поле «проверить», не в выгрузки."""
     if not lems or any(l not in LEMMA for l in lems):
         return 0, ""
     ids = LEMMA[lems[0]]
@@ -124,8 +144,11 @@ def attest(lems, key):
         ids = np.intersect1d(ids, LEMMA[l], assume_unique=True)
         if not len(ids):
             return 0, ""
-    st = stems(key) or [key.lower()[:4]]
-    single = len(re.findall(r"[а-яёъь]+", key.lower())) == 1
+    st = (roots(key) if loose else stems(key)) or [key.lower()[:4]]
+    if loose and len(st) < 2:
+        return 0, ""
+    gap = (0 if len(st) == 2 else 1) if loose else 2
+    single = len(re.findall(r"[а-яёъь]+", key.lower())) == 1 and not loose
     good = []
     for i in ids[:3000]:
         sn = sentence(int(i))
@@ -135,7 +158,7 @@ def attest(lems, key):
         if re.search(r"[()=]", sn) or re.sub(r"[^а-яёъь]+", " ", sn.lower()).strip() == \
                 re.sub(r"[^а-яёъь]+", " ", key.lower()).strip():
             continue
-        if (key.lower() in sn.lower()) if single or len(st) < 2 else near_in_order(sn, st):
+        if (key.lower() in sn.lower()) if single or len(st) < 2 else near_in_order(sn, st, gap):
             good.append(sn)
     return len(good), (min(good, key=len)[:300] if good else "")
 
@@ -167,12 +190,14 @@ for r in rows:
     short = first_variant(r["kt"], full=False)
     if not cnt and lem and short != key:
         cnt, ex = attest(lem, short)
+    lcnt, lex_ = attest(lem, key, loose=True) if not cnt and lem else (0, "")
     # связь с лексиконом (модуль 2): леммы выражения, у которых есть статья, и те, у которых нет —
     # последние либо ошибка разбора/написания в статье, либо пробел в лексиконе
     # слова, которые анализатор не узнал, в lemmas не попадают (лемма пустая) — в lex_missing их словоформа
     unknown = [w for w in re.findall(r"[а-яёъьА-ЯЁ]+(?:-[а-яёъь]+)?", key.lower())
                if w not in FUNC and not lemma_cache.get(w)]
     r.update(key=key, lemmas=" ".join(lem), corpus_hits=cnt, corpus_example=ex,
+             corpus_hits_loose=lcnt, corpus_example_loose=lex_,
              lex_found=" ".join(l for l in lem if l in LEX),
              lex_missing=" ".join([l for l in lem if l not in LEX] + [f"?{w}" for w in unknown]))
     n += 1
@@ -181,7 +206,7 @@ for r in rows:
 
 os.makedirs(os.path.join(ROOT, "phraseology"), exist_ok=True)
 cols = ["id", "type", "direction", "kt", "ru", "uk", "definition", "example", "key", "lemmas", "lex_found",
-        "lex_missing", "corpus_hits", "corpus_example", "source", "source_level", "note", "fix", "status"]
+        "lex_missing", "corpus_hits", "corpus_example", "corpus_hits_loose", "corpus_example_loose", "source", "source_level", "note", "fix", "status"]
 with open(os.path.join(ROOT, "phraseology", "phraseology.tsv"), "w", encoding="utf-8", newline="\n") as f:
     f.write("\t".join(cols) + "\n")
     for r in rows:
@@ -204,6 +229,9 @@ with open(os.path.join(ROOT, "phraseology", "STATS.md"), "w", encoding="utf-8", 
     f.write("\nКопии словарных статей в корпусе не считаются употреблением: предложение со скобками или «=», или "
             "совпадающее с выражением целиком (до 22.11 такие копии давали ~700 ложных «примеров»). Если полная форма "
             "(скобки внутри слова раскрыты: адым(лар)дан → адымлардан) не нашлась, ищется короткая (адымдан).\n")
+    f.write(f"\nБез строгого примера, но с нестрогим (по корням анализатора, слова вплотную; `corpus_example_loose`, "
+            f"~3/4 — настоящие употребления, проверять глазами, в выгрузки не идёт): "
+            f"{sum(1 for r in rows if r['corpus_hits_loose'])}\n")
     notes =collections.Counter(x for r in rows for x in r["note"].split("; ") if x)
     lexall = sum(1 for r in rows if r["lemmas"] and not r["lex_missing"])
     f.write("\n## Качество записей\n\nПоля КТ/РУ/УК разложены по языку каждого куска (`build/phrase_fields.py`): в базе Лугъата "
