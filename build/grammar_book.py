@@ -1,0 +1,200 @@
+"""
+Модуль 5 ядра — полная грамматика КТ из имеющихся материалов (ТЗ, раздел 4: правила с примерами).
+
+Источники:
+  1. Методическое пособие (уроки 1–40, 92 §, систематическая грамматика; ct_morph/data/grammar/sections.json,
+     извлечено из phase0/parsed/library) — основа: текст правила, примеры (латиница → кириллица, latcyr).
+  2. Аффиксы анализатора ct_morph (grammar/affixes.jsonl, build/grammar.py): привязка § → аффиксы
+     (ct_morph/grammar_index.TOPICS), частота в корпусе и примеры-разборы из корпуса.
+  3. Разбор ошибок «Сейран оджанынъ дерслери» (corrections.json, 547 строк «неверно → верно»).
+  4. «Правопис кримськотатарської мови» (2025, Минобр Украины; ct_morph/data/raw/ref/pravopis_2025_ua.txt) —
+     орфография и пунктуация: заголовки § и примеры КТ (латиница → кириллица).
+  5. Ссылки для сверки: Меметов «Крымскотатарский язык» (монография, OCR), «Фонетика» (КФУ 2020), учебники 5–11 кл.
+
+Выход: grammar/grammar.md (справочник по главам), grammar/sections.jsonl (структурно), grammar/GRAMMAR_STATS.md.
+Статус всех записей — «черновик (из источника уровня 1, оформлено автоматически)» до проверки филологом.
+
+  python build/grammar_book.py
+"""
+import collections
+import json
+import os
+import re
+import sys
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+MORPH = "D:/Claude/ct_morph"
+sys.path.insert(0, MORPH)
+from ct_morph.grammar_index import TOPICS  # noqa: E402
+from ct_morph.latcyr import lat2cyr  # noqa: E402
+
+SECTIONS = json.load(open(f"{MORPH}/data/grammar/sections.json", encoding="utf-8"))
+CORR = json.load(open(f"{MORPH}/data/grammar/corrections.json", encoding="utf-8"))
+AFF = {a["id"]: a for a in map(json.loads, open(os.path.join(ROOT, "grammar", "affixes.jsonl"), encoding="utf-8"))}
+PRAVOPIS = f"{MORPH}/data/raw/ref/pravopis_2025_ua.txt"
+
+CHAPTERS = [   # (глава, регулярка по заголовку §) — порядок проверки важен: причастия раньше глагола
+    ("Введение", r"Общие сведения"),
+    ("Фонетика и орфоэпия", r"[Зз]вук|ударени|сингармонизм|[Чч]ередовани|[Фф]онетическ|[Вв]ыпадение корнев"),
+    ("Синтаксис: порядок слов, сказуемость, вопрос", r"Порядок слов|[Сс]казуемост|[Вв]опросительные частицы"),
+    ("Деепричастия и наречные формы глагола", r"[Дд]еепричасти|[Нн]аречные формы|[Пп]редельные"),
+    ("Причастия", r"(?<![Дд]ее)[Пп]ричасти"),
+    ("Глагол: времена, наклонения, залоги, формы", r"[Гг]лагол|[Вв]рем|[Нн]аклонени|[Зз]алог|[Пп]ересказательн"),
+    ("Местоимения", r"[Мм]естоимени"),
+    ("Числительные", r"[Чч]ислительн|[Сс]чётные|нумератив"),
+    ("Прилагательные и наречия", r"[Пп]рилагательн|[Нн]аречи"),
+    ("Имя существительное: число, принадлежность, падежи", r"[Сс]уществительн|[Пп]ринадлежност|[Сс]клонени"),
+    ("Служебные слова: послелоги, союзы, частицы", r"[Пп]ослелог|[Сс]оюз|[Чч]астиц|ile"),
+    ("Словообразование", r"[Аа]ффикс|[Сс]ловообразован|[Уу]меньшительн|[Пп]ривативн|[Уу]двоение"),
+]
+LAT = re.compile(r"[A-Za-zÇĞIİÑÖŞÜÂçğıñöşüâ’'][A-Za-zÇĞIİÑÖŞÜÂçğıñöşüâ’'\-]*(?:[ ,]+[A-Za-zÇĞIİÑÖŞÜÂçğıñöşüâ’'\-]+)*")
+
+
+def chapter(title):
+    for name, rx in CHAPTERS:
+        if re.search(rx, title):
+            return name
+    return "Прочее"
+
+
+def reflow(text):
+    """Таблицы из PDF разбиты по ячейке на строку — короткие строки склеиваются; переносы слов убираются."""
+    text = re.sub(r"([а-яёa-zçğıñöşü])-\n([а-яёa-zçğıñöşü])", r"\1\2", text)
+    out, buf = [], []
+    for ln in text.split("\n"):
+        s = ln.strip()
+        if not s:
+            continue
+        if len(s) < 40 and not s.endswith((".", ":")):
+            buf.append(s)
+            continue
+        if buf:
+            out.append(" · ".join(buf))
+            buf = []
+        out.append(s)
+    if buf:
+        out.append(" · ".join(buf))
+    return "\n".join(out)
+
+
+def to_cyr(text):
+    """Латинские куски (примеры КТ) → кириллица КТ; русский текст не трогается."""
+    def rep(m):
+        s = m.group(0)
+        if len(s) <= 1 or re.fullmatch(r"[IVX]+", s):    # римские цифры лиц: I, II, III
+            return s
+        return lat2cyr(s)
+    return LAT.sub(rep, text)
+
+
+def pravopis_sections():
+    lines = open(PRAVOPIS, encoding="utf-8", errors="replace").read().split("\n")
+    heads = [(i, l.strip()) for i, l in enumerate(lines) if re.match(r"^§ ?\d+\.", l.strip())]
+    out = []
+    for k, (i, h) in enumerate(heads):
+        j = heads[k + 1][0] if k + 1 < len(heads) else min(len(lines), i + 200)
+        body = " ".join(lines[i + 1:j])
+        # примеры КТ латиницей: слова с особыми буквами КТ или курсивные пары; берём до 10 разных
+        ex = []
+        for w in re.findall(r"\b[a-zçğıñöşüâ]*[çğıñöşüâ][a-zçğıñöşüâ\-]*\b", body):
+            if w not in ex and len(w) > 2:
+                ex.append(w)
+            if len(ex) >= 10:
+                break
+        out.append({"pravopis": h.split(".")[0].replace("§", "").strip(), "title_ua": re.sub(r"^§ ?\d+\.\s*", "", h),
+                    "examples_lat": ex, "examples_cyr": [lat2cyr(w) for w in ex]})
+    return out
+
+
+records = []
+for s in SECTIONS:
+    text = reflow(s["text"])
+    affs = sorted(a for a in TOPICS.get(s["key"], (set(), set()))[0] if not a.startswith("*"))
+    aff_info = [{"id": a, "gloss": AFF[a]["gloss"], "ru": AFF[a]["ru"], "variants": AFF[a]["variants"],
+                 "corpus_uses": AFF[a]["corpus_uses"], "examples": AFF[a]["examples"]} for a in affs if a in AFF]
+    records.append({"id": f"posobie:{s['key']}", "chapter": chapter(s["title"]), "lesson": s["lesson"],
+                    "title": s["title"], "text_src": text, "text": to_cyr(text), "affixes": aff_info,
+                    "source": "Методическое пособие, уроки 1–40 (phase0/parsed/library), § " + s["key"],
+                    "source_level": 1, "status": "черновик (источник уровня 1, оформлено автоматически)"})
+
+prav = pravopis_sections()
+
+
+def norm_rubric(r):
+    r = r.lower()
+    if "догъру яз" in r or "янълышмайыкъ" in r or "ялгъама" in r or "дереджелик" in r:
+        return "Правописание (как писать верно)"
+    if "терджиме" in r:
+        return "Ошибки перевода"
+    return "Ошибки речи (услышанные и увиденные)"
+
+
+corr = collections.defaultdict(list)
+seen = set()
+for c in CORR:
+    t = re.sub(r"\s+", " ", c["text"]).strip()
+    if t.lower() in seen or len(t) < 5:
+        continue
+    seen.add(t.lower())
+    corr[norm_rubric(c["rubric"])].append(t)
+
+ORDER = ["Введение", "Фонетика и орфоэпия", "Имя существительное: число, принадлежность, падежи",
+         "Прилагательные и наречия", "Числительные", "Местоимения", "Глагол: времена, наклонения, залоги, формы",
+         "Причастия", "Деепричастия и наречные формы глагола", "Служебные слова: послелоги, союзы, частицы",
+         "Словообразование", "Синтаксис: порядок слов, сказуемость, вопрос"]
+order = ORDER + [n for n, _ in CHAPTERS if n not in ORDER] + ["Прочее"]   # порядок вывода — учебный
+by_ch = collections.defaultdict(list)
+for r in records:
+    by_ch[r["chapter"]].append(r)
+
+os.makedirs(os.path.join(ROOT, "grammar"), exist_ok=True)
+with open(os.path.join(ROOT, "grammar", "sections.jsonl"), "w", encoding="utf-8", newline="\n") as f:
+    for r in records:
+        f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    for p in prav:
+        f.write(json.dumps({"id": f"pravopis:{p['pravopis']}", "chapter": "Орфография и пунктуация (Правопис 2025)",
+                            **p, "source": "Правопис кримськотатарської мови, 2025", "source_level": 1,
+                            "status": "черновик (заголовок и примеры; пересказ правила — после проверки)"},
+                           ensure_ascii=False) + "\n")
+
+md = ["# Грамматика крымскотатарского языка — справочник ядра\n",
+      "Собрано автоматически из источников уровня 1 (см. `build/grammar_book.py`). Примеры приведены к кириллице "
+      "(в пособии — латиница). Под каждым § — аффиксы анализатора ct_morph с частотой в корпусе и примерами "
+      "разборов. **Статус — черновик до проверки филологом.**\n", "## Содержание\n"]
+for i, ch in enumerate([c for c in order if by_ch.get(c)] + ["Орфография и пунктуация (Правопис 2025)",
+                                                              "Типичные ошибки (разбор Сейрана оджа)"], 1):
+    md.append(f"{i}. {ch}")
+md.append("")
+for ch in order:
+    if not by_ch.get(ch):
+        continue
+    md.append(f"\n## {ch}\n")
+    for r in by_ch[ch]:
+        md.append(f"### § {r['id'].split(':')[1]}. {r['title']}\n")
+        md.append(r["text"] + "\n")
+        for a in r["affixes"]:
+            md.append(f"- **{a['id']}** ({a['ru']}; варианты: {a['variants']}) — в корпусе {a['corpus_uses']}; "
+                      f"примеры: {a['examples']}")
+        md.append(f"\n_Источник: {r['source']}._\n")
+md.append("\n## Орфография и пунктуация (Правопис 2025)\n")
+md.append("«Правопис кримськотатарської мови» (2025). Текст правил — на украинском, примеры КТ даны латиницей и "
+          "кириллицей. Пересказ правил по-русски — следующий шаг (после проверки).\n")
+for p in prav:
+    ex = "; ".join(f"{l} — {c}" for l, c in zip(p["examples_lat"], p["examples_cyr"]))
+    md.append(f"- **§ {p['pravopis']}. {p['title_ua']}**" + (f" Примеры: {ex}" if ex else ""))
+md.append("\n## Типичные ошибки (разбор Сейрана оджа)\n")
+md.append("Из «Сейран оджанынъ дерслери» — строки вида «неверно – (как говорят) – верно».\n")
+for rub, items in corr.items():
+    md.append(f"\n### {rub} ({len(items)})\n")
+    md += [f"- {t}" for t in items]
+open(os.path.join(ROOT, "grammar", "grammar.md"), "w", encoding="utf-8", newline="\n").write("\n".join(md) + "\n")
+
+st = collections.Counter(r["chapter"] for r in records)
+with open(os.path.join(ROOT, "grammar", "GRAMMAR_STATS.md"), "w", encoding="utf-8", newline="\n") as f:
+    f.write("# Грамматика — сводка\n\n| Глава | § пособия |\n|---|---:|\n")
+    for ch in order:
+        if st.get(ch):
+            f.write(f"| {ch} | {st[ch]} |\n")
+    f.write(f"\n§ пособия с привязкой к аффиксам анализатора: {sum(1 for r in records if r['affixes'])} из {len(records)}\n")
+    f.write(f"§ «Правописа» 2025: {len(prav)}; строк разбора ошибок (без повторов): {sum(map(len, corr.values()))}\n")
+print(dict(st), "правопис", len(prav), "ошибки", {k: len(v) for k, v in corr.items()})
