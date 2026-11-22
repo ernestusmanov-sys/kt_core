@@ -42,10 +42,23 @@ def sentence(i):
     return SENT.readline().decode("utf-8", "replace").strip()
 
 
-def first_variant(kt):
+def first_variant(kt, full=True):
     """«тилини йибере бере (йибере берди)» → «тилини йибере бере»; «шахсий яшайыш(лар)ына бурун (я да бурнуны) …»
-    → без скобок. Пояснения в скобках и варианты «я да» отбрасываются для поиска (в записи остаются)."""
-    s = re.sub(r"\([^)]*\)", " ", kt)
+    → без скобок. Пояснения в скобках и варианты «я да» отбрасываются для поиска (в записи остаются).
+    Скобки ВНУТРИ слова — необязательная часть словоформы: раскрываются полностью (адым(лар)дан → адымлардан,
+    де(ги)рменине → дегирменине: без скобок вышло бы «дерменине»). full=False — короткая форма (без них): по ней
+    ищется пример в корпусе, если полная не нашлась (адым(лар)дан → адымдан)."""
+    s = kt
+    for _ in range(3):   # фаркъ(лар)(ы)ны — несколько подряд
+        s = re.sub(r"(?<=[а-яёъьА-ЯЁ])\(([а-яёъь]+)\)", r"\1" if full else "", s)
+    # растянутые буквы (но не кийик-кийик, сес-солукъ): баб-б-бам → бабам, анас-с-ыны → анасыны, гуф-ф → гуф
+    s = re.sub(r"([а-яё])(?:-\1+)+-\1", r"\1", s)
+    s = re.sub(r"([а-яё])(?:-\1+)+-", r"\1", s)
+    s = re.sub(r"([а-яё])(?:-\1+)+(?![а-яёъь])", r"\1", s)
+    s = re.sub(r"[»”“!?\d]-[а-яёъь]+", " ", s)         # аффикс к цитате/числу: «…!”-деп», «сиз»-ге», «6-гъа»
+    s = re.sub(r"\bве ил\b\.?", " ", s)                 # «ве иляхре» (и т. д.)
+    s = re.sub(r"\([^)]*\)", " ", s)
+    s = re.sub(r"(?<=[а-яёъь])\)", " ", s)            # оставшаяся непарная «)»: ара(ларын)даки)
     s = re.split(r"[;]|\bя да\b|\bа\)|\bб\)", s)[0]
     return re.sub(r"\s+", " ", s.replace("(", " ").replace(")", " ")).strip(" ,.–-")
 
@@ -59,8 +72,17 @@ def lemmas(text):
         if w not in lemma_cache:
             a = analyze(w)[0]
             lemma_cache[w] = a.lemma or ""
-        if lemma_cache[w] and lemma_cache[w] not in FUNC:
-            out.append(lemma_cache[w])
+            if not a.lemma and "-" in w:   # парные через дефис (догру-догрудан, ломбыр-ломбыр) — по частям
+                parts = [analyze(p)[0].lemma for p in w.split("-")]
+                if all(parts):
+                    lemma_cache[w] = "-".join(dict.fromkeys(parts))
+        lem = lemma_cache[w]
+        if not lem or lem in FUNC:
+            continue
+        if "-" in lem and lem not in LEX:   # лемма, собранная по частям, — каждую часть отдельно
+            out.extend(p for p in lem.split("-") if p not in FUNC)
+        else:
+            out.append(lem)
     return out
 
 
@@ -109,6 +131,10 @@ def attest(lems, key):
         sn = sentence(int(i))
         if len(sn.split()) < 5 or DICT_LINE.search(sn):
             continue
+        # копии словарных статей в корпусе (скобки, «=», или ровно само выражение) — не употребление
+        if re.search(r"[()=]", sn) or re.sub(r"[^а-яёъь]+", " ", sn.lower()).strip() == \
+                re.sub(r"[^а-яёъь]+", " ", key.lower()).strip():
+            continue
         if (key.lower() in sn.lower()) if single or len(st) < 2 else near_in_order(sn, st):
             good.append(sn)
     return len(good), (min(good, key=len)[:300] if good else "")
@@ -138,6 +164,9 @@ for r in rows:
     key = first_variant(r["kt"])
     lem = lemmas(key)
     cnt, ex = attest(lem, key) if len(lem) >= 1 else (0, "")
+    short = first_variant(r["kt"], full=False)
+    if not cnt and lem and short != key:
+        cnt, ex = attest(lem, short)
     # связь с лексиконом (модуль 2): леммы выражения, у которых есть статья, и те, у которых нет —
     # последние либо ошибка разбора/написания в статье, либо пробел в лексиконе
     # слова, которые анализатор не узнал, в lemmas не попадают (лемма пустая) — в lex_missing их словоформа
@@ -172,7 +201,10 @@ with open(os.path.join(ROOT, "phraseology", "STATS.md"), "w", encoding="utf-8", 
     f.write("| Тип | Есть в корпусе (предложение от 5 слов, слова выражения по порядку рядом) | Нет |\n|---|---:|---:|\n")
     for t in ("фразеологизм", "словосочетание"):
         f.write(f"| {t} | {att[(t, True)]} | {att[(t, False)]} |\n")
-    notes = collections.Counter(x for r in rows for x in r["note"].split("; ") if x)
+    f.write("\nКопии словарных статей в корпусе не считаются употреблением: предложение со скобками или «=», или "
+            "совпадающее с выражением целиком (до 22.11 такие копии давали ~700 ложных «примеров»). Если полная форма "
+            "(скобки внутри слова раскрыты: адым(лар)дан → адымлардан) не нашлась, ищется короткая (адымдан).\n")
+    notes =collections.Counter(x for r in rows for x in r["note"].split("; ") if x)
     lexall = sum(1 for r in rows if r["lemmas"] and not r["lex_missing"])
     f.write("\n## Качество записей\n\nПоля КТ/РУ/УК разложены по языку каждого куска (`build/phrase_fields.py`): в базе Лугъата "
             "они перепутаны непоследовательно, в трёхъязычной части словаря есть украинский перевод (столбец `uk`).\n\n"
@@ -186,4 +218,6 @@ with open(os.path.join(ROOT, "phraseology", "STATS.md"), "w", encoding="utf-8", 
             f"которую анализатор не разобрал: опечатка/вариант написания в статье или пробел в лексиконе).\n")
     miss = collections.Counter(w for r in rows for w in r["lex_missing"].split() if w.startswith("?"))
     f.write("\nЧастые нераспознанные словоформы: " + ", ".join(f"{w[1:]} ({c})" for w, c in miss.most_common(40)) + "\n")
+    f.write("\nВсе такие слова с подсказками — на проверку филологам: `phraseology/Фразеология_слова_на_проверку.docx` "
+            "(`build/phrase_review_docx.py`).\n")
 print(dict(by), "уникальных", uniq, dict(att))
