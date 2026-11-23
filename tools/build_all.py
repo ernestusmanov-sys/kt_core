@@ -43,6 +43,7 @@ def lit_steps():
 
 STEPS = [
     # --- разборщик ---
+    ("morph.latin", MORPH, [PY, "build/latin_text.py"]),   # КТ-латиница → data/raw/books/latin (23.11)
     ("morph.corpus", MORPH, [PY, "build/corpus.py", "D:/новая темка/phase0/parsed", "data/raw/content.lesson_blocks.sql"]),
     ("morph.trigrams", MORPH, [PY, "build/build_trigrams.py"]),
     ("morph.train", MORPH, [PY, "build/train.py", "2"]),
