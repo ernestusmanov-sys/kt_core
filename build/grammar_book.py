@@ -130,9 +130,13 @@ def _lat_cyr(m):
 
 
 if os.path.exists(_pr):
-    for _m in re.finditer(r"(?ms)^## § (\d+)\. ([^\n]+)\n(.*?)(?=^## |\Z)", open(_pr, encoding="utf-8").read()):
-        PRAV_RU[_m.group(1)] = {"pravopis": _m.group(1), "title_ru": _m.group(2).strip(),
-                                "rule_ru": re.sub(r"\{([^}]+)\}", _lat_cyr, _m.group(3).strip())}
+    for _m in re.finditer(r"(?ms)^## § (\d+)(?:–(\d+))?\. ([^\n]+)\n(.*?)(?=^## |\Z)", open(_pr, encoding="utf-8").read()):
+        _a = int(_m.group(1))
+        _b = int(_m.group(2) or _a)
+        for _n in range(_a, _b + 1):   # «## § 23–24.» — один пересказ на несколько §
+            PRAV_RU[str(_n)] = {"pravopis": str(_n),
+                                "title_ru": _m.group(3).strip() + (f" (§ {_a}–{_b})" if _b > _a else ""),
+                                "rule_ru": re.sub(r"\{([^}]+)\}", _lat_cyr, _m.group(4).strip())}
 # глава «Синтаксис» (grammar/syntax.md, по учебнику Ислямова 1938; примеры проверены build/syntax_check.py)
 _sx = os.path.join(ROOT, "grammar", "syntax.md")
 SYNTAX_MD = open(_sx, encoding="utf-8").read() if os.path.exists(_sx) else ""
