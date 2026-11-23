@@ -118,12 +118,21 @@ for s in SECTIONS:
                     "source_level": 1, "status": "черновик (источник уровня 1, оформлено автоматически)"})
 
 prav = pravopis_sections()
-# пересказ «Правописа» по-русски (grammar/pravopis_ru.jsonl: {"pravopis": "1", "title_ru": …, "rule_ru": …}) —
+# пересказ «Правописа» по-русски (grammar/pravopis_ru.md) —
 # пишется в сессии по украинскому тексту; где пересказа нет — остаются заголовок и примеры
 PRAV_RU = {}
-_pr = os.path.join(ROOT, "grammar", "pravopis_ru.jsonl")
+_pr = os.path.join(ROOT, "grammar", "pravopis_ru.md")   # «## § N. Заголовок» + текст; {латиница} → «латиница (кириллица)»
+
+
+def _lat_cyr(m):
+    lat = m.group(1)
+    return f"*{lat}* ({lat2cyr(lat)})"
+
+
 if os.path.exists(_pr):
-    PRAV_RU = {d["pravopis"]: d for d in map(json.loads, open(_pr, encoding="utf-8"))}
+    for _m in re.finditer(r"(?ms)^## § (\d+)\. ([^\n]+)\n(.*?)(?=^## |\Z)", open(_pr, encoding="utf-8").read()):
+        PRAV_RU[_m.group(1)] = {"pravopis": _m.group(1), "title_ru": _m.group(2).strip(),
+                                "rule_ru": re.sub(r"\{([^}]+)\}", _lat_cyr, _m.group(3).strip())}
 # глава «Синтаксис» (grammar/syntax.md, по учебнику Ислямова 1938; примеры проверены build/syntax_check.py)
 _sx = os.path.join(ROOT, "grammar", "syntax.md")
 SYNTAX_MD = open(_sx, encoding="utf-8").read() if os.path.exists(_sx) else ""
