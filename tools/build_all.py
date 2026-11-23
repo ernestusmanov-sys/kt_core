@@ -57,6 +57,7 @@ STEPS = [
     ("core.phraseology", CORE, [PY, "build/phraseology.py"]),
     ("core.phrase_review", CORE, [PY, "build/phrase_review_docx.py"]),
     ("core.grammar", CORE, [PY, "build/grammar.py"]),
+    ("core.manual_tables", CORE, [PY, "build/manual_tables.py"]),
     ("core.grammar_book", CORE, [PY, "build/grammar_book.py"]),
     ("core.contrast", CORE, [PY, "build/contrast.py"]),
     ("core.corpus_meta", CORE, [PY, "build/corpus_meta.py"]),

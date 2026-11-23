@@ -245,8 +245,7 @@ def corpus_counts(forms):
     if not hasattr(corpus_counts, "freq"):
         corpus_counts.freq = {}
         for line in open(f"{MORPH}/data/corpus.tsv", encoding="utf-8"):
-            w, c = line.rstrip("
-").split("	")
+            w, c = line.rstrip("\n").split("\t")
             corpus_counts.freq[w] = int(c)
     return "; ".join(f"{f} {corpus_counts.freq.get(f, 0)}" for f in forms)
 
@@ -296,7 +295,25 @@ def grammar_doc():
     para(d, "Часть 2. «Правопис кримськотатарської мови» (2025) — пересказ", bold=True, size=13)
     table(d, ["§", "Текст", "Правка филолога"], [[h, clean_md(b), ""] for h, b in prav],
           [4.2, 16.0, 6.4], fil_col=2, size=10)
-    return save(d, "4_Грамматика_на_вычитку.docx"), len(syn), len(prav)
+    # Часть 3: таблицы методического пособия (2003, латиница) → кириллица автоматически (build/manual_tables.py)
+    an, rows = default(), []
+    for line in open(os.path.join(ROOT, "grammar", "sections.jsonl"), encoding="utf-8"):
+        r = json.loads(line)
+        for t in r.get("tables", []):
+            body = "\n".join(" | ".join(c.replace("<br>", " / ") for c in row) for row in t["rows"])
+            unk = sorted({w for row in t["rows"] for c in row
+                          for w in re.findall(r"(?<![-\w])[а-яёъ]{3,}(?=\s[–—-])", c.lower())
+                          if not ((a := an.analyze(w, 1)) and is_known(a[0]))})
+            note = ("Незнакомы разборщику (проверить написание): " + ", ".join(unk)) if unk else ""
+            rows.append([f"§ {r['id'].split(':')[1]}. {r['title']} — табл. {t['n']}", body + ("\n\n" + note if note else ""), ""])
+    if rows:
+        para(d, "")
+        para(d, "Часть 3. Таблицы методического пособия (уроки 1–40, 2003)", bold=True, size=13)
+        para(d, "В пособии таблицы набраны латиницей; здесь — кириллицей, переведено автоматически. Столбцы разделены "
+                "знаком «|», строки внутри ячейки — знаком «/», строки таблицы — с новой строки. Проверьте написание форм после перевода и сами формы "
+                "(в пособии встречаются формы, расходящиеся с корпусом, напр. «сёйледжегим»).")
+        table(d, ["Таблица", "Содержание (кириллица)", "Правка филолога"], rows, [4.2, 16.0, 6.4], fil_col=2, size=9)
+    return save(d, "4_Грамматика_на_вычитку.docx"), len(syn), len(prav), len(rows)
 
 
 # ------------------------------------------------------------------ ТЗ
@@ -317,7 +334,7 @@ def tz_doc(stats):
         ("Вопросы по норме", f"3_Вопросы_по_норме.docx — вопросов: {stats['q']}; места, где источники расходятся. "
          "Решить, что считать нормой в кириллице.", "Высокий", "~2–3 часа"),
         ("Вычитка грамматики", f"4_Грамматика_на_вычитку.docx — синтаксис ({stats['syn']} разделов) и пересказ "
-         f"«Правописа» ({stats['prav']} блоков).", "Средний", "~8–10 часов"),
+         f"«Правописа» ({stats['prav']} блоков), таблицы пособия ({stats['tables']}).", "Средний", "~10–12 часов"),
         ("Слова фразеологии", "Фразеология_слова_на_проверку.docx — 147 слов из фразеологического словаря, которых "
          "нет в лексиконе (опечатки статей, другое написание).", "Средний", "~3–4 часа"),
     ]
@@ -368,7 +385,7 @@ def main():
     print(p, stats["mt"])
     p, stats["q"] = questions_doc()
     print(p, stats["q"])
-    p, stats["syn"], stats["prav"] = grammar_doc()
+    p, stats["syn"], stats["prav"], stats["tables"] = grammar_doc()
     print(p, stats["syn"], stats["prav"])
     print(tz_doc(stats))
     src = os.path.join(ROOT, "phraseology", "Фразеология_слова_на_проверку.docx")

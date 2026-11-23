@@ -106,6 +106,23 @@ def pravopis_sections():
     return out
 
 
+# Таблицы пособия — из исходных .docx (build/manual_tables.py → grammar/tables.jsonl), привязаны к §.
+TABLES = collections.defaultdict(list)
+_tj = os.path.join(ROOT, "grammar", "tables.jsonl")
+if os.path.exists(_tj):
+    for _l in open(_tj, encoding="utf-8"):
+        _t = json.loads(_l)
+        _t["rows_cyr"] = [["<br>".join(to_cyr(x) for x in c.split("<br>")) for c in row] for row in _t["rows"]]
+        TABLES[_t["key"]].append(_t)
+
+
+def md_table(rows):
+    w = max(len(r) for r in rows)
+    rows = [[(c.replace("|", "\\|") or " ") for c in r] + [" "] * (w - len(r)) for r in rows]
+    return "\n".join(["| " + " | ".join(rows[0]) + " |", "|" + "---|" * w]
+                     + ["| " + " | ".join(r) + " |" for r in rows[1:]])
+
+
 records = []
 for s in SECTIONS:
     text = reflow(s["text"])
@@ -114,6 +131,7 @@ for s in SECTIONS:
                  "corpus_uses": AFF[a]["corpus_uses"], "examples": AFF[a]["examples"]} for a in affs if a in AFF]
     records.append({"id": f"posobie:{s['key']}", "chapter": chapter(s["title"]), "lesson": s["lesson"],
                     "title": s["title"], "text_src": text, "text": to_cyr(text), "affixes": aff_info,
+                    "tables": [{"n": t["n"], "rows_src": t["rows"], "rows": t["rows_cyr"]} for t in TABLES.get(s["key"], [])],
                     "source": "Методическое пособие, уроки 1–40 (phase0/parsed/library), § " + s["key"],
                     "source_level": 1, "status": "черновик (источник уровня 1, оформлено автоматически)"})
 
@@ -261,6 +279,8 @@ for ch in order:
     for r in by_ch[ch]:
         md.append(f"### § {r['id'].split(':')[1]}. {r['title']}\n")
         md.append(r["text"] + "\n")
+        for t in r.get("tables", []):
+            md.append(f"**Таблица {t['n']}** (из пособия):\n\n" + md_table(t["rows"]) + "\n")
         for a in r["affixes"]:
             md.append(f"- **{a['id']}** ({a['ru']}; варианты: {a['variants']}) — в корпусе {a['corpus_uses']}; "
                       f"примеры: {a['examples']}")
@@ -288,6 +308,12 @@ md.append("Из «Сейран оджанынъ дерслери» — стро�
 for rub, items in corr.items():
     md.append(f"\n### {rub} ({len(items)})\n")
     md += [f"- {t}" for t in items]
+_appx = {"прил.1": "Новый крымскотатарский алфавит (латиница) и чтение", "прил.2": "Алфавит на арабской графической основе"}
+if any(k in TABLES for k in _appx):
+    md.append("\n## Приложения пособия\n")
+    for k, title in _appx.items():
+        for t in TABLES.get(k, []):        # без перевода в кириллицу: таблица и есть соответствие письменностей
+            md.append(f"\n### {title}\n\n" + md_table(t["rows"]) + "\n")
 open(os.path.join(ROOT, "grammar", "grammar.md"), "w", encoding="utf-8", newline="\n").write("\n".join(md) + "\n")
 
 st = collections.Counter(r["chapter"] for r in records)
@@ -298,6 +324,8 @@ with open(os.path.join(ROOT, "grammar", "GRAMMAR_STATS.md"), "w", encoding="utf-
             f.write(f"| {ch} | {st[ch]} |\n")
     f.write(f"\n§ пособия с привязкой к аффиксам анализатора: {sum(1 for r in records if r['affixes'])} из {len(records)}\n")
     f.write(f"§ пособия с примерами из корпуса: {sum(1 for r in records if r.get('corpus_examples'))} из {len(records)}\n")
+    f.write(f"Таблицы пособия (из исходных .docx): {sum(len(r['tables']) for r in records)} при "
+            f"{sum(1 for r in records if r['tables'])} §, приложений {sum(len(TABLES.get(k, [])) for k in _appx)}\n")
     f.write(f"Синтаксис (Ислямов 1938): разделов {len(SYNTAX)}\n")
     f.write(f"§ «Правописа» 2025: {len(prav)}, с пересказом по-русски {sum(p['pravopis'] in PRAV_RU for p in prav)}; строк разбора ошибок (без повторов): {sum(map(len, corr.values()))}\n")
 print(dict(st), "правопис", len(prav), "ошибки", {k: len(v) for k, v in corr.items()})
