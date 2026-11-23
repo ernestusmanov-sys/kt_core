@@ -117,6 +117,63 @@ for s in SECTIONS:
                     "source": "Методическое пособие, уроки 1–40 (phase0/parsed/library), § " + s["key"],
                     "source_level": 1, "status": "черновик (источник уровня 1, оформлено автоматически)"})
 
+# Примеры из корпуса к каждому § пособия: формы-примеры § (латиница пособия → кириллица) ищутся в
+# ct_morph/data/sentences.txt; берём до 3 коротких предложений (4–14 слов), в первую очередь с двумя и более формами.
+SENT = f"{MORPH}/data/sentences.txt"
+KT_LAT = re.compile(r"\b[a-zçğıñöşüâ]*[çğıñöşüâq][a-zçğıñöşüâ]*\b")
+STOPF = {"ве", "бу", "бир", "о", "де", "да", "иле"}
+# русские служебные слова — признак строки разговорника «рус. фраза + КТ фраза»
+RU_STOP = set("мне вы так спасибо доброе добрый утро день вечер пора идти когда где живёшь работаешь свидания пока "
+              "ну это что как ты я он она мы они его её их был была было есть нет да и в на с по за от до из у же "
+              "только очень много можно".split()) - {"о", "да"}
+
+
+def corpus_examples(records, per=3):
+    want = {}
+    for r in records:
+        forms = {lat2cyr(w) for w in KT_LAT.findall(r["text_src"].lower()) if len(w) > 3}
+        forms -= STOPF
+        r["_forms"] = forms
+        for f in forms:
+            want.setdefault(f, []).append(r["id"])
+    if not os.path.exists(SENT) or not want:
+        return
+    found = collections.defaultdict(list)   # id → [(кол-во форм, длина, предложение)]
+    tok = re.compile(r"[а-яёъь]+")
+    for line in open(SENT, encoding="utf-8"):
+        st = line.strip()
+        # законченное предложение: с заглавной, с точкой/!/? в конце; без словарных «слово – перевод», капса, сносок
+        if not re.match(r"^[А-ЯЁ][^–=*\[\]:;]+[.!?]$", st) or st.isupper() or " - " in st:
+            continue
+        if re.search(r"[0-9́áéóúíý/]|\.\.", st):
+            continue
+        ws = tok.findall(st.lower())
+        if not 5 <= len(ws) <= 14 or RU_STOP & set(ws):
+            continue
+        hits = {}
+        for w in set(ws):
+            for rid in want.get(w, ()):
+                hits[rid] = hits.get(rid, 0) + 1
+        for rid, n in hits.items():
+            lst = found[rid]
+            if len(lst) < 40:
+                lst.append((n, len(ws), line.strip()))
+    for r in records:
+        cand = sorted(found.get(r["id"], []), key=lambda x: (-x[0], x[1]))
+        out, seen = [], set()
+        for _, _, s in cand:
+            k = s.lower()[:30]
+            if k not in seen:
+                out.append(s)
+                seen.add(k)
+            if len(out) >= per:
+                break
+        r["corpus_examples"] = out
+        r.pop("_forms", None)
+
+
+corpus_examples(records)
+
 prav = pravopis_sections()
 # пересказ «Правописа» по-русски (grammar/pravopis_ru.md) —
 # пишется в сессии по украинскому тексту; где пересказа нет — остаются заголовок и примеры
@@ -207,6 +264,9 @@ for ch in order:
         for a in r["affixes"]:
             md.append(f"- **{a['id']}** ({a['ru']}; варианты: {a['variants']}) — в корпусе {a['corpus_uses']}; "
                       f"примеры: {a['examples']}")
+        if r.get("corpus_examples"):
+            md.append("\n**Из корпуса:**")
+            md += [f"- {s}" for s in r["corpus_examples"]]
         md.append(f"\n_Источник: {r['source']}._\n")
 if SYNTAX_MD:
     md.append("\n## Синтаксис (подробно)\n")
@@ -237,6 +297,7 @@ with open(os.path.join(ROOT, "grammar", "GRAMMAR_STATS.md"), "w", encoding="utf-
         if st.get(ch):
             f.write(f"| {ch} | {st[ch]} |\n")
     f.write(f"\n§ пособия с привязкой к аффиксам анализатора: {sum(1 for r in records if r['affixes'])} из {len(records)}\n")
+    f.write(f"§ пособия с примерами из корпуса: {sum(1 for r in records if r.get('corpus_examples'))} из {len(records)}\n")
     f.write(f"Синтаксис (Ислямов 1938): разделов {len(SYNTAX)}\n")
     f.write(f"§ «Правописа» 2025: {len(prav)}, с пересказом по-русски {sum(p['pravopis'] in PRAV_RU for p in prav)}; строк разбора ошибок (без повторов): {sum(map(len, corr.values()))}\n")
 print(dict(st), "правопис", len(prav), "ошибки", {k: len(v) for k, v in corr.items()})
