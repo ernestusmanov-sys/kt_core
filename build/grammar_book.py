@@ -118,6 +118,19 @@ for s in SECTIONS:
                     "source_level": 1, "status": "черновик (источник уровня 1, оформлено автоматически)"})
 
 prav = pravopis_sections()
+# пересказ «Правописа» по-русски (grammar/pravopis_ru.jsonl: {"pravopis": "1", "title_ru": …, "rule_ru": …}) —
+# пишется в сессии по украинскому тексту; где пересказа нет — остаются заголовок и примеры
+PRAV_RU = {}
+_pr = os.path.join(ROOT, "grammar", "pravopis_ru.jsonl")
+if os.path.exists(_pr):
+    PRAV_RU = {d["pravopis"]: d for d in map(json.loads, open(_pr, encoding="utf-8"))}
+# глава «Синтаксис» (grammar/syntax.md, по учебнику Ислямова 1938; примеры проверены build/syntax_check.py)
+_sx = os.path.join(ROOT, "grammar", "syntax.md")
+SYNTAX_MD = open(_sx, encoding="utf-8").read() if os.path.exists(_sx) else ""
+SYNTAX = [{"id": f"syntax:{m.group(1)}", "chapter": "Синтаксис (подробно)", "title": m.group(2).strip(),
+           "text": m.group(3).strip(), "source": "Ислямов А. Грамматика. II къысым. Синтаксис (1938)",
+           "source_level": 1, "status": "черновик (пересказ; примеры проверены разборщиком)"}
+          for m in re.finditer(r"(?ms)^## (\d+)\. ([^\n]+)\n(.*?)(?=^## |\Z)", SYNTAX_MD)]
 
 
 def norm_rubric(r):
@@ -151,17 +164,23 @@ os.makedirs(os.path.join(ROOT, "grammar"), exist_ok=True)
 with open(os.path.join(ROOT, "grammar", "sections.jsonl"), "w", encoding="utf-8", newline="\n") as f:
     for r in records:
         f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    for r in SYNTAX:
+        f.write(json.dumps(r, ensure_ascii=False) + "\n")
     for p in prav:
+        ru = PRAV_RU.get(p["pravopis"], {})
         f.write(json.dumps({"id": f"pravopis:{p['pravopis']}", "chapter": "Орфография и пунктуация (Правопис 2025)",
-                            **p, "source": "Правопис кримськотатарської мови, 2025", "source_level": 1,
-                            "status": "черновик (заголовок и примеры; пересказ правила — после проверки)"},
+                            **p, "title_ru": ru.get("title_ru"), "rule_ru": ru.get("rule_ru"),
+                            "source": "Правопис кримськотатарської мови, 2025", "source_level": 1,
+                            "status": "черновик (пересказ по-русски — проверить)" if ru else
+                            "черновик (заголовок и примеры; пересказа нет)"},
                            ensure_ascii=False) + "\n")
 
 md = ["# Грамматика крымскотатарского языка — справочник ядра\n",
       "Собрано автоматически из источников уровня 1 (см. `build/grammar_book.py`). Примеры приведены к кириллице "
       "(в пособии — латиница). Под каждым § — аффиксы анализатора ct_morph с частотой в корпусе и примерами "
       "разборов. **Статус — черновик до проверки филологом.**\n", "## Содержание\n"]
-for i, ch in enumerate([c for c in order if by_ch.get(c)] + ["Орфография и пунктуация (Правопис 2025)",
+for i, ch in enumerate([c for c in order if by_ch.get(c)] + (["Синтаксис (подробно)"] if SYNTAX else [])
+                       + ["Орфография и пунктуация (Правопис 2025)",
                                                               "Типичные ошибки (разбор Сейрана оджа)"], 1):
     md.append(f"{i}. {ch}")
 md.append("")
@@ -176,12 +195,21 @@ for ch in order:
             md.append(f"- **{a['id']}** ({a['ru']}; варианты: {a['variants']}) — в корпусе {a['corpus_uses']}; "
                       f"примеры: {a['examples']}")
         md.append(f"\n_Источник: {r['source']}._\n")
+if SYNTAX_MD:
+    md.append("\n## Синтаксис (подробно)\n")
+    body = SYNTAX_MD.split("\n", 1)[1]   # без заголовка «# Синтаксис…»
+    md.append(re.sub(r"(?m)^(#{2,5}) ", lambda m: "#" + m.group(1) + " ", body))
 md.append("\n## Орфография и пунктуация (Правопис 2025)\n")
 md.append("«Правопис кримськотатарської мови» (2025). Текст правил — на украинском, примеры КТ даны латиницей и "
           "кириллицей. Пересказ правил по-русски — следующий шаг (после проверки).\n")
 for p in prav:
     ex = "; ".join(f"{l} — {c}" for l, c in zip(p["examples_lat"], p["examples_cyr"]))
-    md.append(f"- **§ {p['pravopis']}. {p['title_ua']}**" + (f" Примеры: {ex}" if ex else ""))
+    ru = PRAV_RU.get(p["pravopis"])
+    if ru:
+        md.append(f"\n### § {p['pravopis']}. {ru['title_ru']}\n\n{ru['rule_ru']}\n" + (f"\nПримеры: {ex}\n" if ex else "")
+                  + f"\n_Заголовок в оригинале: {p['title_ua']}._\n")
+    else:
+        md.append(f"- **§ {p['pravopis']}. {p['title_ua']}**" + (f" Примеры: {ex}" if ex else ""))
 md.append("\n## Типичные ошибки (разбор Сейрана оджа)\n")
 md.append("Из «Сейран оджанынъ дерслери» — строки вида «неверно – (как говорят) – верно».\n")
 for rub, items in corr.items():
@@ -196,5 +224,6 @@ with open(os.path.join(ROOT, "grammar", "GRAMMAR_STATS.md"), "w", encoding="utf-
         if st.get(ch):
             f.write(f"| {ch} | {st[ch]} |\n")
     f.write(f"\n§ пособия с привязкой к аффиксам анализатора: {sum(1 for r in records if r['affixes'])} из {len(records)}\n")
-    f.write(f"§ «Правописа» 2025: {len(prav)}; строк разбора ошибок (без повторов): {sum(map(len, corr.values()))}\n")
+    f.write(f"Синтаксис (Ислямов 1938): разделов {len(SYNTAX)}\n")
+    f.write(f"§ «Правописа» 2025: {len(prav)}, с пересказом по-русски {sum(p['pravopis'] in PRAV_RU for p in prav)}; строк разбора ошибок (без повторов): {sum(map(len, corr.values()))}\n")
 print(dict(st), "правопис", len(prav), "ошибки", {k: len(v) for k, v in corr.items()})
