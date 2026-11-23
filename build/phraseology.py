@@ -178,6 +178,21 @@ for table, kind, src in (("phraseology", "фразеологизм", "Сейра
                      "example": ex or "", "source": src, "source_level": 1, "note": f["note"], "fix": f["fix"],
                      "status": status})
 
+# пословицы (аталар сёзлери) из практикума Акъмоллаева 1989 (build/akmollaev.py; пример с пометой «Ат. с.»):
+# только КТ, перевода в книге нет; если та же пословица уже есть в словаре Сейрана оджа — не дублируется
+_have = {re.sub(r"[^а-яёъь]+", " ", r["kt"].lower()).strip() for r in rows}
+_prov = os.path.join(ROOT, "sources", "akmollaev", "proverbs.txt")
+if os.path.exists(_prov):
+    for i, line in enumerate(open(_prov, encoding="utf-8")):
+        kt = line.strip()
+        if not kt or re.sub(r"[^а-яёъь]+", " ", kt.lower()).strip() in _have:
+            continue
+        rows.append({"id": f"akm:{i + 1}", "type": "аталар сёзю", "kt": kt, "ru": "", "uk": "", "direction": "kt",
+                     "definition": "", "example": "", "source": "Э. Акъмоллаев, «Къырымтатар тилининъ амелияты», 1989 "
+                     "(пример с пометой «Ат. с.»)", "source_level": 1,
+                     "note": "текст распознан (OCR ×4 + исправления); перевод — на филолога", "fix": "",
+                     "status": "требует проверки"})
+
 LEX = {}
 for e in json.load(open(os.path.join(MORPH, "data", "lexicon.json"), encoding="utf-8")):
     LEX.setdefault(e["lemma"], e)
@@ -224,7 +239,7 @@ with open(os.path.join(ROOT, "phraseology", "STATS.md"), "w", encoding="utf-8", 
         f.write(f"| {t} | {d} | {c} |\n")
     f.write(f"\nУникальных КТ-выражений (по первому варианту): {uniq}\n\n")
     f.write("| Тип | Есть в корпусе (предложение от 5 слов, слова выражения по порядку рядом) | Нет |\n|---|---:|---:|\n")
-    for t in ("фразеологизм", "словосочетание"):
+    for t in ("фразеологизм", "словосочетание", "аталар сёзю"):
         f.write(f"| {t} | {att[(t, True)]} | {att[(t, False)]} |\n")
     f.write("\nКопии словарных статей в корпусе не считаются употреблением: предложение со скобками или «=», или "
             "совпадающее с выражением целиком (до 22.11 такие копии давали ~700 ложных «примеров»). Если полная форма "
